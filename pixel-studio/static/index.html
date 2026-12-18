@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pixel Studio</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo"></span>Pixel Studio</div>
+  <div id="fileName" class="file-name">Aucune image</div>
+  <div class="spacer"></div>
+  <div class="zoombar">
+    <button id="zoomOut" title="Zoom arrière">−</button>
+    <span id="zoomLabel">100%</span>
+    <button id="zoomIn" title="Zoom avant">+</button>
+    <button id="zoomFit" title="Ajuster à l'écran">Ajuster</button>
+    <button id="zoom100" title="Taille réelle">100%</button>
+  </div>
+  <button id="openBtn" class="primary">Importer une image</button>
+  <input id="fileInput" type="file" accept="image/*" hidden>
+</header>
+
+<main class="layout">
+  <section id="stage" class="stage">
+    <div id="world" class="world" hidden>
+      <div id="frame" class="frame">
+        <img id="img" alt="" draggable="false">
+        <div id="pxgrid" class="pxgrid"></div>
+        <div id="cursorPx" class="cursor-px" hidden></div>
+        <div id="pinPx" class="pin-px" hidden></div>
+      </div>
+    </div>
+    <div id="drop" class="drop">
+      <div class="drop-card">
+        <strong>Déposez une image ici</strong>
+        <span>ou cliquez pour en choisir une</span>
+        <small>PNG, JPG, WebP, GIF, BMP…</small>
+      </div>
+    </div>
+    <div id="hint" class="hint" hidden>Molette : zoom · Glisser : déplacer · Clic : épingler un pixel</div>
+    <div id="busy" class="busy" hidden><span class="spinner"></span><span id="busyText">Traitement…</span></div>
+  </section>
+
+  <aside class="panel">
+    <section class="card">
+      <h3>Image</h3>
+      <dl class="kv">
+        <dt>Dimensions</dt><dd id="infoDim">—</dd>
+        <dt>Nombre de pixels</dt><dd id="infoPx">—</dd>
+      </dl>
+      <div id="versions" class="versions"></div>
+    </section>
+
+    <section class="card">
+      <h3>Valeur du pixel</h3>
+      <div class="pixel-view">
+        <div id="swatch" class="swatch"></div>
+        <div class="pixel-text">
+          <div id="pxPos" class="muted">Survolez l'image</div>
+          <div id="pxRgba" class="mono">—</div>
+          <div id="pxHex" class="mono muted"></div>
+        </div>
+      </div>
+      <div id="pxExact" class="exact" hidden></div>
+    </section>
+
+    <section class="card">
+      <h3>Ajouter une valeur à chaque pixel</h3>
+      <div class="rgb">
+        <label class="ch r">R<input id="addR" type="number" step="any" value="1"></label>
+        <label class="ch g">G<input id="addG" type="number" step="any" value="1"></label>
+        <label class="ch b">B<input id="addB" type="number" step="any" value="1"></label>
+      </div>
+      <div class="chips">
+        <button data-add="1,1,1">+1</button>
+        <button data-add="0.1,0.1,0.1">+0.1</button>
+        <button data-add="255,0,0">(255,0,0)</button>
+        <button data-add="0,255,0">(0,255,0)</button>
+        <button data-add="0,0,255">(0,0,255)</button>
+      </div>
+      <label class="check"><input id="plafond" type="checkbox" checked> Plafonner entre 0 et 255</label>
+      <p class="muted small">Décochez pour garder les décimales exactes (70.1) ou dépasser 255. L'aperçu est arrondi ; les exports (SVG, CSV, NPY) gardent les valeurs exactes.</p>
+      <div class="row">
+        <button id="applyAdd" class="primary grow">Ajouter</button>
+        <button id="applySub">Retirer</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3>Exporter</h3>
+      <label class="check"><input id="zip" type="checkbox"> Zipper le fichier</label>
+      <div class="export-list">
+        <button data-export="png">Image PNG</button>
+        <button data-export="svg-pixels">SVG pixel par pixel</button>
+        <button data-export="csv">CSV (valeur de chaque pixel)</button>
+        <button data-export="npy">NPY (tableau décimal)</button>
+      </div>
+      <details class="vt">
+        <summary>SVG vectorisé (vtracer)</summary>
+        <div class="vt-grid">
+          <label>Mode
+            <select id="vtMode"><option value="spline">Courbes</option><option value="polygon">Polygones</option><option value="none">Pixels</option></select>
+          </label>
+          <label>Couches
+            <select id="vtHier"><option value="stacked">Empilées</option><option value="cutout">Découpées</option></select>
+          </label>
+          <label>Ignorer taches <input id="vtSpeckle" type="number" min="0" max="128" value="4"></label>
+          <label>Précision couleur <input id="vtColor" type="number" min="1" max="8" value="6"></label>
+          <label>Écart couches <input id="vtLayer" type="number" min="0" max="128" value="16"></label>
+          <label>Seuil coin (°) <input id="vtCorner" type="number" min="0" max="180" value="60"></label>
+        </div>
+        <button id="vectorize" class="primary full">Vectoriser</button>
+      </details>
+    </section>
+  </aside>
+</main>
+
+<div id="modal" class="modal" hidden>
+  <div class="modal-box">
+    <div class="modal-head">
+      <strong id="modalTitle">Aperçu</strong>
+      <span id="modalInfo" class="muted"></span>
+      <div class="spacer"></div>
+      <button id="modalDownload" class="primary">Télécharger</button>
+      <button id="modalClose">Fermer</button>
+    </div>
+    <div class="modal-body"><img id="modalImg" alt=""></div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
