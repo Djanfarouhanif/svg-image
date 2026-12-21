@@ -1,0 +1,5 @@
+pillow
+numpy
+vtracer
+pymupdf
+resvg-py
