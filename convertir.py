@@ -1,12 +1,12 @@
 """Transforme en une commande des images ou des documents en SVG propres.
 
-Usage : python convertir.py fichier_ou_dossier [...] [-o sortie]
+Usage : python convertir.py fichier_ou_dossier [...] [-o sortie] [-v verif]
 Entrées : png, jpg, webp, bmp, gif, pdf, docx, pptx, xlsx, odt, odp, dossier.
 
 Pour chaque image : agrandissement, réduction à une palette franche,
 vectorisation, puis comparaison du rendu avec l'original. Le meilleur des
-réglages essayés est gardé. Résultats dans le dossier de sortie :
-  <nom>.svg        le SVG final
+réglages essayés est gardé. Le dossier de sortie ne contient que les SVG.
+Le dossier de vérification (par défaut <sortie>-verif) contient :
   <nom>.verif.png  original | rendu du SVG | différences (en rouge)
   rapport.csv      score, nombre de couleurs et poids de chaque SVG
 Dépendances : pip install -r requirements.txt
@@ -15,7 +15,9 @@ import argparse
 import csv
 import hashlib
 import io
+import itertools
 import re
+import shutil
 import sys
 import zipfile
 from pathlib import Path
@@ -82,7 +84,7 @@ def fichiers(entrees):
 
 # ---------- traitement ----------
 
-def palette(img, fusion, part_min):
+def palette(img, fusion, part_min, tous=False):
     """Couleurs franches de l'image, en ignorant les pixels d'anticrénelage."""
     a = np.asarray(img, dtype=np.int16)
     rgb, opaque = a[..., :3], a[..., 3] > 200
@@ -91,6 +93,8 @@ def palette(img, fusion, part_min):
         for sens in (1, -1):
             ecart = np.maximum(ecart, np.abs(rgb - np.roll(rgb, sens, axe)).max(axis=2))
     plats = rgb[opaque & (ecart < 12)]
+    if tous:  # petites images : les détails colorés n'ont aucune zone unie
+        plats = rgb[opaque]
     if len(plats) < 50:
         plats = rgb[a[..., 3] > 0]
     if not len(plats):
@@ -185,8 +189,8 @@ def planche(img, rendu, carte, chemin):
 def convertir(img):
     essais = []
     deja = set()
-    for fusion, part_min in REGLAGES:
-        couleurs = palette(img, fusion, part_min)
+    for (fusion, part_min), tous in itertools.product(REGLAGES, (False, True)):
+        couleurs = palette(img, fusion, part_min, tous)
         cle = couleurs.tobytes()
         if cle in deja:
             continue
@@ -204,27 +208,33 @@ def main():
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("entrees", nargs="+")
     p.add_argument("-o", "--sortie", default="sortie")
+    p.add_argument("-v", "--verif", help="dossier des .verif.png et du rapport")
     args = p.parse_args()
 
     dossier = Path(args.sortie)
     dossier.mkdir(parents=True, exist_ok=True)
-    lignes, empreintes, noms, erreurs = [], set(), set(), 0
+    verif = Path(args.verif or f"{args.sortie.rstrip('/' + chr(92))}-verif")
+    verif.mkdir(parents=True, exist_ok=True)
+    lignes, faits, noms, erreurs = [], {}, set(), 0
     for f in fichiers(args.entrees):
         try:
             for nom, img in images_de(f):
                 empreinte = hashlib.sha1(img.tobytes() + str(img.size).encode()).digest()
-                if empreinte in empreintes or min(img.size) < 16:
-                    continue  # doublon ou puce décorative
-                empreintes.add(empreinte)
+                if min(img.size) < 16:
+                    print(f"  ignoré (trop petit) : {nom}")
+                    continue
                 base, n = nom, 2
                 while nom.lower() in noms:
                     nom, n = f"{base}-{n}", n + 1
                 noms.add(nom.lower())
 
-                score, nb, svg, rendu, carte = convertir(img)
+                # même image sous un autre nom : on réutilise le calcul
+                if empreinte not in faits:
+                    faits[empreinte] = convertir(img)
+                score, nb, svg, rendu, carte = faits[empreinte]
                 cible = dossier / f"{nom}.svg"
                 cible.write_text(svg, encoding="utf-8")
-                planche(img, rendu, carte, dossier / f"{nom}.verif.png")
+                planche(img, rendu, carte, verif / f"{nom}.verif.png")
                 ko = cible.stat().st_size / 1024
                 avis = "ok" if score >= 97 else "à vérifier"
                 lignes.append((nom, f"{img.width}x{img.height}", nb, f"{score:.1f}", f"{ko:.0f}", avis))
@@ -233,7 +243,19 @@ def main():
             erreurs += 1
             print(f"  ÉCHEC {f.name} : {e}")
 
-    with open(dossier / "rapport.csv", "w", newline="", encoding="utf-8-sig") as fh:
+    # les SVG déjà présents dans un dossier sont repris tels quels
+    # (ils remplacent la version tracée d'une image de même nom)
+    repris = set()
+    for d in map(Path, args.entrees):
+        if d.is_dir() and d.resolve() != dossier.resolve():
+            for f in d.glob("*.svg"):
+                shutil.copyfile(f, dossier / f.name)
+                repris.add(f.stem.lower())
+    lignes = [l for l in lignes if l[0].lower() not in repris]
+    if repris:
+        print(f"{len(repris)} SVG d'origine repris tels quels")
+
+    with open(verif / "rapport.csv", "w", newline="", encoding="utf-8-sig") as fh:
         w = csv.writer(fh, delimiter=";")
         w.writerow(["nom", "pixels", "couleurs", "score", "ko", "avis"])
         w.writerows(lignes)
